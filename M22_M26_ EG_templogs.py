@@ -121,6 +121,138 @@ for i,p in enumerate(temps_M26_exp1):
     ax.set_xlim(0,)
     plt.savefig(f'exp1/{os.path.basename(p)[14:-4]}.png',dpi=300)
 
+#%% Ajustes lineales de calentamiento
+#%% Ajustes lineales de calentamiento
+
+def ajuste_calentamiento(time, T, T_min_fit=-60, T_max_fit=0):
+
+    # Índice de temperatura mínima
+    indx_min = np.argmin(T)
+
+    # Recorte desde el mínimo en adelante
+    t = time[indx_min:]
+    temp = T[indx_min:]
+
+    # Primer ajuste: desde el mínimo hasta -100 °C
+    mask1 = temp <= -100
+    t1, T1 = t[mask1], temp[mask1]
+
+    # Segundo ajuste: intervalo definido por argumentos
+    mask2 = (temp >= T_min_fit) & (temp <= T_max_fit)
+    t2, T2 = t[mask2], temp[mask2]
+
+    # Ajustes lineales
+    popt1 = np.polyfit(t1, T1, 1)
+    popt2 = np.polyfit(t2, T2, 1)
+
+    # Rectas evaluadas en los mismos tiempos de los datos
+    ajuste1 = np.polyval(popt1, t1)
+    ajuste2 = np.polyval(popt2, t2)
+
+    # Tasas de calentamiento en °C/min
+    tasa1 = popt1[0]*60
+    tasa2 = popt2[0]*60
+
+    return (t, temp,
+            t1, ajuste1, tasa1,
+            t2, ajuste2, tasa2)
+#%%
+p = temps_M26_exp1[0]
+
+_,time,temp_C,temp_B = lector_templog(p, sincronizo_CH1_t=None)
+
+# Centro
+resultado_C = ajuste_calentamiento(time, temp_C,T_min_fit=-60,T_max_fit=0)
+
+# # Borde
+# resultado_B = ajuste_calentamiento(time, temp_B,T_min_fit=-60,T_max_fit=0)
+
+
+fig,ax = plt.subplots(figsize=(10,5),constrained_layout=True)
+
+t,TC,t1,ajuste1,tasa1,t2,ajuste2,tasa2 = resultado_C
+
+ax.plot(t,TC,'-',c='C0',label='Centro')
+
+# Primer ajuste
+ax.plot(t1,TC[np.isin(t,t1)],'.',c='tab:red',ms=4)
+ax.plot(t1,ajuste1,'--',c='tab:red',lw=2,label=f'{tasa1:.2f} °C/min (1)')
+
+# # Segundo ajuste
+# ax.plot(t2,TC[np.isin(t,t2)],'.',c='tab:green',ms=4)
+# ax.plot(t2,ajuste2,'--',c='tab:green',lw=2,
+#         label=f'{tasa2:.2f} °C/min (2)')
+
+ax.set_xlabel('Tiempo [s]')
+ax.set_ylabel('Temperatura [°C]')
+ax.grid()
+ax.legend()
+plt.show()
+
+#%% Ploteo individual exp1 - Calentamiento
+
+colors = ['C0','C1','C2','C3','C4','C5','C6']
+
+# Límites de temperatura para el ajuste lineal
+T_min_fit = -100
+T_max_fit = -50
+
+for i,p in enumerate(temps_M26_exp1):
+
+    _,time,temp_C,temp_B = lector_templog(
+        p, sincronizo_CH1_t=None, delta_T_min=0.8    )
+
+    # Ajustes independientes para centro y borde
+    t_C, TC, t_fit_C, T_fit_C, popt_C = ajuste_calentamiento(
+        time, temp_C, T_min_fit, T_max_fit
+    )
+
+    t_B, TB, t_fit_B, T_fit_B, popt_B = ajuste_calentamiento(
+        time, temp_B, T_min_fit, T_max_fit
+    )
+
+    fig,ax = plt.subplots(figsize=(10,5),constrained_layout=True)
+
+    # Curvas de calentamiento
+    ax.plot(t_C,TC,'-',c=colors[i],
+            label='Centro')
+
+    ax.plot(t_B,TB,'-.',c=colors[i],
+            label='Borde')
+
+    # Ajuste lineal
+    if popt_C is not None:
+
+        pendiente_C, ordenada_C = popt_C
+
+        ax.plot(t_fit_C,T_fit_C,'--',c='red',lw=2,
+                label=f'Ajuste centro: {pendiente_C*60:.2f} °C/min')
+
+    if popt_B is not None:
+
+        pendiente_B, ordenada_B = popt_B
+
+        ax.plot(t_fit_B,T_fit_B,'--',c='black',lw=2,
+                label=f'Ajuste borde: {pendiente_B*60:.2f} °C/min')
+
+    # Límites de temperatura utilizados
+    ax.axhline(T_min_fit,color='grey',ls=':',lw=1)
+    ax.axhline(T_max_fit,color='grey',ls=':',lw=1)
+
+    ax.set_title(f'{os.path.basename(p)[14:-4]}',loc='left')
+    ax.set_xlabel('Tiempo [s]')
+    ax.set_ylabel('Temperatura [°C]')
+
+    ax.grid()
+    ax.legend(loc='best',shadow=True,frameon=True)
+    #ax.set_xlim(0,)
+
+    # plt.savefig(
+    #     f'exp1/{os.path.basename(p)[14:-4]}_calentamiento.png',
+    #     dpi=300
+    # )
+
+    plt.show()
 
 
 
