@@ -69,6 +69,36 @@ def expo(t,A,B,tau):
     return A + B*np.exp(-t/tau)
 def biexpo(t,A,B1,tau1,B2,tau2):
     return A + B1*np.exp(-t/tau1) + B2*np.exp(-t/tau2)
+#%%
+def separa_enfriamiento_calentamiento(t,T_C,T_B,delta_T_salto=1,tiempo_previo=10):
+    # Enfriamiento: desde el inicio hasta el mínimo de cada canal
+    i_min_C = np.argmin(T_C)
+    i_min_B = np.argmin(T_B)
+    t_enf_C = t[:i_min_C+1] - t[0]
+    T_enf_C = T_C[:i_min_C+1]
+    t_enf_B = t[:i_min_B+1] - t[0]
+    T_enf_B = T_B[:i_min_B+1]
+
+    # Calentamiento: detectar el primer salto positivo de CH1 posterior al mínimo
+    candidatos = np.where((np.diff(T_C) >= delta_T_salto) & (np.arange(len(T_C)-1) >= i_min_C))[0]
+    if len(candidatos) == 0:
+        warnings.warn('No se encontró un salto positivo en CH1 de al menos '
+                      f'{delta_T_salto:.1f} °C después del mínimo. Se omite el calentamiento.')
+        t_cal_C = T_cal_C = t_cal_B = T_cal_B = None
+    else:
+        i_salto = candidatos[0]
+        t_salto = t[i_salto]
+        i_inicio = np.searchsorted(t, t_salto-tiempo_previo, side='left')
+        t_cal_C = t[i_inicio:] - t_salto
+        T_cal_C = T_C[i_inicio:]
+        t_cal_B = t[i_inicio:] - t_salto
+        T_cal_B = T_B[i_inicio:]
+        print(f'Salto CH1: ΔT = {T_C[i_salto+1]-T_C[i_salto]:.2f} °C; '
+              f't salto = {t_salto:.1f} s; '
+              f'inicio del calentamiento = {t[i_inicio]:.1f} s; '
+              f'tiempo previo conservado = {t_salto-t[i_inicio]:.1f} s\n')
+
+    return (t_enf_C,T_enf_C),(t_enf_B,T_enf_B),(t_cal_C,T_cal_C),(t_cal_B,T_cal_B)
 
 #%% Imports Experimento 1
 
@@ -99,7 +129,7 @@ campos = {'150dA':(15.0*pendiente_HvsI+ordenada_HvsI)/1000,
 #%% ploteo individual exp1
 colors = ['C0','C1','C2','C3','C4','C5','C6']
 
-for i,p in enumerate(temps_M26_exp1):
+for i,p in enumerate(temps_M26_exp1[:]):
     _,time,temp_C, temp_B = lector_templog(p,sincronizo_CH1_t=None,delta_T_min=0.8)
 
     delta_CB = temp_C - temp_B
@@ -118,11 +148,57 @@ for i,p in enumerate(temps_M26_exp1):
     ax.set_xlabel('Tiempo [s]')
     ax.grid()
     ax.legend(loc='best',shadow=True,frameon=True,ncol=1)
-    ax.set_xlim(0,)
+    ax.set_xlim(0,max(time))
     plt.savefig(f'exp1/{os.path.basename(p)[14:-4]}.png',dpi=300)
 
+
+#%% Enfriamiento Centro y Borde Exp 1
+
+fig_enf_M26,(ax,bx) = plt.subplots(2,1,figsize=(9,6),constrained_layout=True,sharex=True)
+ax.set_title('Centro (CH1)',loc='left')
+bx.set_title('Borde (CH2)',loc='left')
+
+for i,p in enumerate(temps_M26_exp1):
+    _,time,temp_C,temp_B = lector_templog(p,sincronizo_CH1_t=None)
+    (t_enf_C,T_enf_C),(t_enf_B,T_enf_B),_,_ = separa_enfriamiento_calentamiento(time,temp_C,temp_B)
+    
+    ax.plot(t_enf_C,T_enf_C,'-',label=f'{os.path.basename(p)[14:-4]}')
+    bx.plot(t_enf_B,T_enf_B,'-',label=f'{os.path.basename(p)[14:-4]}')
+
+for a in (ax,bx):
+    a.grid()
+    a.legend(loc='best',shadow=True,frameon=True,ncol=2)
+    a.set_ylabel('T (°C)')
+
+bx.set_xlabel('t (s)')
+bx.set_xlim(0,)
+plt.suptitle('M26 - EG51% + FF49%\nEnfriamiento LN$_2$')
+
+#%%  Calentamiento Centro y Borde Exp1
+fig_cal_M26,(ax,bx) = plt.subplots(2,1,figsize=(9,6),constrained_layout=True,sharex=True)
+for i,p in enumerate(temps_M26_exp1):
+    _,time,temp_C,temp_B = lector_templog(p,sincronizo_CH1_t=None)
+    _,_,(t_cal_C,T_cal_C),(t_cal_B,T_cal_B) = separa_enfriamiento_calentamiento(time,temp_C,temp_B)
+    if t_cal_C is None:
+        continue
+    ax.plot(t_cal_C,T_cal_C,'.-',label=f'{os.path.basename(p)[14:-4]}')
+    bx.plot(t_cal_B,T_cal_B,'.-',label=f'{os.path.basename(p)[14:-4]}')
+ax.set_title('Centro (CH1)',loc='left')
+bx.set_title('Borde (CH2)',loc='left')
+bx.set_xlabel('t (s)')
+bx.set_xlim(0,)
+for a in (ax,bx):
+    a.grid()
+    a.legend(loc='best',shadow=True,frameon=True,ncol=2)
+    a.set_ylabel('T (°C)')
+bx.set_xlim(-5,45)
+# bx.set_ylim(-200,-140)
+plt.suptitle('M26 - EG51% + FF49%\nCalentamiento RF')
+
 #%% Ajustes lineales de calentamiento
-#%% Ajustes lineales de calentamiento
+def lineal(x,m,n):
+    return m*x+n
+
 
 def ajuste_calentamiento(time, T, T_min_fit=-60, T_max_fit=0):
 
@@ -257,20 +333,138 @@ for i,p in enumerate(temps_M26_exp1):
 
 
 
+#%% Exp2 ploteo individual 
 ##############################################################
-#%% ploteo individual exp2
 colors = ['C0','C1','C2','C3','C4','C5','C6']
 
+p = temps_M22_exp2[0]
+i=0
+_,time,temp_C, temp_B = lector_templog(p,sincronizo_CH1_t=None,delta_T_min=0.8)
+
+delta_CB = temp_C - temp_B
+indx_max_DT = np.argmax(delta_CB) 
+t_max_delta , T_max_delta = time[indx_max_DT] , temp_C[indx_max_DT]
+
+
+_,_,(t_cal_C,T_cal_C),(t_cal_B,T_cal_B) = separa_enfriamiento_calentamiento(time,temp_C,temp_B)
+mask1 = (t_cal_C >=0) & (t_cal_C < 10)
+mask2 = (t_cal_C >= 20) & (t_cal_C <90)
+popt1,pcov1=curve_fit(f=lineal, xdata=t_cal_C[mask1], ydata=T_cal_C[mask1])
+popt2,pcov2=curve_fit(f=lineal, xdata=t_cal_C[mask2], ydata=T_cal_C[mask2])
+
+fig,(ax,bx) = plt.subplots(2,1,figsize=(10,8),sharex=False,constrained_layout=True)
+
+ax.plot(time,temp_C,'-',c=colors[i],label='Centro') 
+ax.plot(time,temp_B,'-.',c=colors[i],label='Borde')
+ax.vlines(t_max_delta,temp_B[indx_max_DT],temp_C[indx_max_DT],color=colors[i],ls='--',
+        label='ΔT$_{max}$ = '+f'{delta_CB[indx_max_DT]:.1f} °C'+f'\n        t = {t_max_delta:.1f} s')
+
+ax.axvline(10,color='grey',ls='--',lw=1)
+ax.set_title(f'{os.path.basename(p)[14:-4]}',loc='left')
+bx.set_title('Calentamiento',loc='left')
+bx.plot(t_cal_C,T_cal_C,'-',c=colors[i],label='Centro')
+bx.plot(t_cal_B,T_cal_B,'-.',c=colors[i],label='Borde')
+
+bx.plot(t_cal_C[mask1], lineal(t_cal_C[mask1], *popt1), '--', c='orange', lw=2,
+label=f'AL Centro: {popt1[0]*60:.1f} °C/min')
+bx.plot(t_cal_C[mask2], lineal(t_cal_C[mask2], *popt2), '--', c='red', lw=2,
+label=f'AL Centro: {popt2[0]*60:.1f} °C/min')
+
+bx.set_xlabel('Tiempo [s]')
+for a in (ax,bx):
+    a.grid()
+    a.legend(loc='best',shadow=True,frameon=True,ncol=1)
+    a.set_xlim(0,)
+plt.savefig(f'exp1/{os.path.basename(p)[14:-4]}_ajuste_calentamiento.png',dpi=300)
+
+
+#%%
+
+p = temps_M22_exp2[3]
+i=1
+_,time,temp_C, temp_B = lector_templog(p,sincronizo_CH1_t=None,delta_T_min=0.8)
+
+delta_CB = temp_C - temp_B
+indx_max_DT = np.argmax(delta_CB) 
+t_max_delta , T_max_delta = time[indx_max_DT] , temp_C[indx_max_DT]
+
+
+_,_,(t_cal_C,T_cal_C),(t_cal_B,T_cal_B) = separa_enfriamiento_calentamiento(time,temp_C,temp_B)
+mask1 = (t_cal_C >=0) & (t_cal_C < 35)
+mask2 = (t_cal_C >= 50) & (t_cal_C <245)
+popt1,pcov1=curve_fit(f=lineal, xdata=t_cal_C[mask1], ydata=T_cal_C[mask1])
+popt2,pcov2=curve_fit(f=lineal, xdata=t_cal_C[mask2], ydata=T_cal_C[mask2])
+
+fig,(ax,bx) = plt.subplots(2,1,figsize=(10,8),sharex=False,constrained_layout=True)
+
+ax.plot(time,temp_C,'-',c=colors[i],label='Centro') 
+ax.plot(time,temp_B,'-.',c=colors[i],label='Borde')
+ax.vlines(t_max_delta,temp_B[indx_max_DT],temp_C[indx_max_DT],color=colors[i],ls='--',
+        label='ΔT$_{max}$ = '+f'{delta_CB[indx_max_DT]:.1f} °C'+f'\n        t = {t_max_delta:.1f} s')
+
+ax.axvline(10,color='grey',ls='--',lw=1)
+ax.set_title(f'{os.path.basename(p)[14:-4]}',loc='left')
+bx.set_title('Calentamiento',loc='left')
+bx.plot(t_cal_C,T_cal_C,'-',c=colors[i],label='Centro')
+bx.plot(t_cal_B,T_cal_B,'-.',c=colors[i],alpha=0.3,label='Borde')
+
+bx.plot(t_cal_C[mask1], lineal(t_cal_C[mask1], *popt1), '--', c='green', lw=2,
+label=f'AL Centro: {popt1[0]*60:.1f} °C/min')
+bx.plot(t_cal_C[mask2], lineal(t_cal_C[mask2], *popt2), '--', c='green', lw=2,
+label=f'AL Centro: {popt2[0]*60:.1f} °C/min')
+
+bx.set_xlabel('Tiempo [s]')
+for a in (ax,bx):
+    a.grid()
+    a.legend(loc='best',shadow=True,frameon=True,ncol=1)
+    a.set_xlim(0,)
+plt.savefig(f'exp1/{os.path.basename(p)[14:-4]}_ajuste_calentamiento.png',dpi=300)
 
 
 
-    ax.axvline(10,color='grey',ls='--',lw=1)
-    ax.set_title(f'{os.path.basename(p)[14:-4]}',loc='left')
-    ax.set_xlabel('Tiempo [s]')
-    ax.grid()
-    ax.legend(loc='best',shadow=True,frameon=True,ncol=1)
-    ax.set_xlim(0,)
-    plt.savefig(f'exp2/{os.path.basename(p)[14:-4]}.png',dpi=300)
+
+
+#%% Enfriamiento Centro y Borde Exp 2
+fig_enf_M22,(ax,bx) = plt.subplots(2,1,figsize=(9,6),constrained_layout=True,sharex=True)
+ax.set_title('Centro (CH1)',loc='left')
+bx.set_title('Borde (CH2)',loc='left')
+
+for i,p in enumerate(temps_M22_exp2[:3]):
+    _,time,temp_C,temp_B = lector_templog(p,sincronizo_CH1_t=None)
+    (t_enf_C,T_enf_C),(t_enf_B,T_enf_B),_,_ = separa_enfriamiento_calentamiento(time,temp_C,temp_B)
+    
+    ax.plot(t_enf_C,T_enf_C,'-',label=f'{os.path.basename(p)[14:-4]}')
+    bx.plot(t_enf_B,T_enf_B,'-',label=f'{os.path.basename(p)[14:-4]}')
+
+for a in (ax,bx):
+    a.grid()
+    a.legend(loc='best',shadow=True,frameon=True,ncol=1)
+    a.set_ylabel('T (°C)')
+
+bx.set_xlabel('t (s)')
+bx.set_xlim(0,)
+plt.suptitle('M22 - EG51% + FF49%\nEnfriamiento LN$_2$')
+#%%
+fig_cal_M22,(ax,bx) = plt.subplots(2,1,figsize=(9,6),constrained_layout=True,sharex=True)
+for i,p in enumerate(temps_M22_exp2[:3]):
+    _,time,temp_C,temp_B = lector_templog(p,sincronizo_CH1_t=None)
+    _,_,(t_cal_C,T_cal_C),(t_cal_B,T_cal_B) = separa_enfriamiento_calentamiento(time,temp_C,temp_B)
+    if t_cal_C is None:
+        continue
+    ax.plot(t_cal_C,T_cal_C,'-',label=f'{os.path.basename(p)[14:-4]}')
+    bx.plot(t_cal_B,T_cal_B,'-',label=f'{os.path.basename(p)[14:-4]}')
+ax.set_title('Centro (CH1)',loc='left')
+bx.set_title('Borde (CH2)',loc='left')
+bx.set_xlabel('t (s)')
+bx.set_xlim(0,)
+for a in (ax,bx):
+    a.grid()
+    a.legend(loc='best',shadow=True,frameon=True,ncol=1)
+    a.set_ylabel('T (°C)')
+bx.set_xlim(-5,)
+# bx.set_ylim(-200,-140)
+plt.suptitle('M22 - EG51% + FF49%\nCalentamiento RF')
+
 
 
 #%%
